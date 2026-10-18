@@ -7,7 +7,6 @@
 <meta name="theme-color" content="#ff2e88">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.png" type="image/png">
-<script src="/socket.io/socket.io.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',Arial}
 body{background:linear-gradient(135deg,#2a0a4a,#ff2e88);height:100dvh;overflow:hidden;color:#fff}
@@ -44,7 +43,6 @@ header h2{font-size:20px;line-height:1.1}header h2 span{color:#ff6fb0}
 .msg b{display:block;font-size:12px;margin-bottom:3px;color:#ff2e88}.msg.me b{color:#ffe0ee}.msg.assistant b{color:#ff6fb0}
 .msg img,.msg video{max-width:100%;border-radius:10px;margin-top:6px}
 .msg audio{max-width:100%;margin-top:6px}
-#typing{padding:2px 14px;font-size:12px;color:#4b0f7a;height:16px}
 #inputBar{display:flex;gap:8px;padding:10px;background:#fff;align-items:center;flex-shrink:0}
 #inputBar input[type=text]{flex:1;padding:12px;border:2px solid #e5b8ff;border-radius:25px;outline:none;font-size:16px;min-width:0}
 #inputBar button{border:none;width:44px;height:44px;border-radius:50%;cursor:pointer;font-size:18px;flex-shrink:0}
@@ -69,7 +67,7 @@ body.dark #chatArea{background:#1a0a2e}body.dark #sidebar{background:#220b3d;col
 </head>
 <body>
 <div id="toast" onclick="hideToast()"></div>
-<div id="login"><div class="login-box"><h1>MayorChatZ 💖</h1><p>Hot Pink x Dark Purple Chat</p><input id="nameInput" placeholder="Enter your name..."><button id="enterBtn" type="button">Enter Chat 🚀</button><p id="loginMsg" style="font-size:13px;color:#dc2626;margin-top:10px;min-height:18px">Connecting...</p><p style="font-size:12px;color:#888;margin-top:6px">Use the same name every time to see your chats</p></div></div>
+<div id="login"><div class="login-box"><h1>MayorChatZ 💖</h1><p>Hot Pink x Dark Purple Chat</p><input id="nameInput" placeholder="Enter your name..."><button id="enterBtn" type="button" onclick="joinChat()">Enter Chat 🚀</button><p id="loginMsg" style="font-size:13px;color:#16a34a;margin-top:10px;min-height:18px">Ready ✓ Tap Enter Chat</p><p style="font-size:12px;color:#888;margin-top:6px">Use the same name every time to see your chats</p></div></div>
 <div id="app">
 <header><div><h2>MayorChatZ <span>💖</span></h2><div id="online">● 1 online</div></div><div class="top-btns"><button class="btn-pink" onclick="showTab('chats')">💬 Chats</button><button class="btn-pink" onclick="showTab('status')">📸 Status</button><button class="btn-dark" onclick="toggleDark()">🌙</button></div></header>
 <div id="tabs"><button id="tabChats" class="active" onclick="showTab('chats')">Chats</button><button id="tabStatus" onclick="showTab('status')">Status</button></div>
@@ -77,7 +75,7 @@ body.dark #chatArea{background:#1a0a2e}body.dark #sidebar{background:#220b3d;col
 <div id="sidebar"></div>
 <div id="chatArea">
 <div id="chatHeader"><button onclick="backToList()" style="border:none;background:#ff2e88;color:#fff;padding:8px 12px;border-radius:10px;font-weight:700">← Back</button><div class="avatar" id="chatAvatar">M</div><div style="min-width:0;flex:1"><b id="chatName">MayorChatZ Assistant</b><div style="font-size:12px;color:#22c55e" id="chatSub">Online</div></div><button onclick="clearCurrentChat()" style="border:none;background:#fee2e2;color:#dc2626;padding:8px 10px;border-radius:10px;font-weight:700;cursor:pointer">🗑️ Clear</button></div>
-<div id="messages"></div><div id="typing"></div>
+<div id="messages"></div>
 <div id="inputBar"><label style="cursor:pointer;font-size:22px">📎<input type="file" id="fileInput" hidden accept="image/*,video/*,audio/*" onchange="uploadFile(this)"></label><button onclick="startVoice()">🎤</button><input id="msgInput" type="text" placeholder="Type a message..."><button id="sendBtn" onclick="sendMsg()">➤</button></div>
 </div>
 <div id="statusPanel">
@@ -88,20 +86,9 @@ body.dark #chatArea{background:#1a0a2e}body.dark #sidebar{background:#220b3d;col
 </div>
 </div>
 <script>
-const socket = io({ transports: ['polling','websocket'], reconnection: true, reconnectionAttempts: 20, reconnectionDelay: 1000, timeout: 20000 });
-let myName='', currentChat='MayorChatZ Assistant', users=[], allPeople=[], statuses=JSON.parse(localStorage.getItem('mayor_status')||'[]'), pendingFile=null;
+let myName='', currentChat='MayorChatZ Assistant', users=[], allPeople=[], statuses=[];
 let chatHistory=JSON.parse(localStorage.getItem('mayor_chat_history')||'{}');
 let unread=JSON.parse(localStorage.getItem('mayor_unread')||'{}');
-let debugCount = 0;
-function updateLoginMsg(){
-  let m = document.getElementById('loginMsg'); if(!m) return;
-  if(socket.connected){ m.innerText = 'Connected ✓ Now tap Enter Chat'; m.style.color = '#16a34a'; }
-  else { debugCount++; m.innerText = 'Trying to connect... (' + debugCount + ')'; m.style.color = '#dc2626'; }
-}
-setInterval(updateLoginMsg, 2000);
-socket.on('connect', updateLoginMsg);
-socket.on('connect_error', function(e){ let m=document.getElementById('loginMsg'); if(m){ m.innerText='Socket error: '+(e.message||'cannot connect')+' - wait 1 min then refresh'; m.style.color='#dc2626'; } });
-socket.on('disconnect', function(){ let m=document.getElementById('loginMsg'); if(m){ m.innerText='Disconnected from server. Refresh page.'; m.style.color='#dc2626'; } });
 function getChatKey(m){ if(m.to==='General Group') return 'General Group'; if(m.from===myName) return m.to; return m.from; }
 function saveHistory(){ try{ localStorage.setItem('mayor_chat_history', JSON.stringify(chatHistory)); localStorage.setItem('mayor_unread', JSON.stringify(unread)); }catch(e){} }
 function storeMsg(m){ if(!m) return false; let k=getChatKey(m); if(!chatHistory[k]) chatHistory[k]=[]; if(m.id && chatHistory[k].find(x=>x.id===m.id)) return false; chatHistory[k].push(m); chatHistory[k]=chatHistory[k].slice(-500); saveHistory(); return true; }
@@ -112,52 +99,77 @@ function playBeep(){ try{ let ctx=new (window.AudioContext||window.webkitAudioCo
 let toastTimer=null;
 function showToast(from, text){ let t=document.getElementById('toast'); t.innerHTML='<b>💬 '+from+'</b><br>'+(text||'Sent a photo / voice').slice(0,60)+'<br><small>Tap to open</small>'; t.classList.add('show'); t.onclick=function(){ openChat(from); hideToast(); }; clearTimeout(toastTimer); toastTimer=setTimeout(hideToast,4000); }
 function hideToast(){ document.getElementById('toast').classList.remove('show'); }
-function joinChat(){
+async function joinChat(){
   let inp=document.getElementById('nameInput');
   let btn=document.getElementById('enterBtn');
   let msg=document.getElementById('loginMsg');
   let n=inp.value.trim();
-  if(!n){ msg.innerText='Enter your name first'; inp.focus(); return; }
+  if(!n){ msg.innerText='Enter your name first'; msg.style.color='#dc2626'; inp.focus(); return; }
   myName=n;
-  if(!socket.connected){
-    msg.innerText='Still connecting... wait for green Connected, then tap again. If e never connect after 1 min, refresh page.';
-    msg.style.color='#dc2626';
-    socket.connect();
-    return;
-  }
-  btn.innerText='Connecting... ⏳'; btn.disabled=true;
+  btn.innerText='Entering... ⏳'; btn.disabled=true;
+  try{
+    await fetch('/api/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});
+  }catch(e){}
+  document.getElementById('login').style.display='none';
+  document.getElementById('app').style.display='flex';
   if('Notification' in window && Notification.permission==='default') Notification.requestPermission();
-  socket.emit('join', n);
-  setTimeout(function(){ if(document.getElementById('login').style.display!=='none'){ btn.innerText='Enter Chat 🚀'; btn.disabled=false; } },5000);
+  renderSidebar(); renderStatuses(); openChat('MayorChatZ Assistant');
+  poll(); // first load
+  setInterval(poll, 2000);
+  setInterval(()=>{ fetch('/api/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:myName})}).catch(()=>{}); }, 10000);
 }
-document.getElementById('enterBtn').addEventListener('click', joinChat);
 document.getElementById('nameInput').addEventListener('keypress', function(e){ if(e.key==='Enter') joinChat(); });
 document.getElementById('msgInput').addEventListener('keypress', function(e){ if(e.key==='Enter') sendMsg(); });
-socket.on('joinError', function(m){ document.getElementById('loginMsg').innerText=m; let b=document.getElementById('enterBtn'); b.innerText='Enter Chat 🚀'; b.disabled=false; });
-socket.on('joinSuccess', function(){ document.getElementById('login').style.display='none'; document.getElementById('app').style.display='flex'; renderSidebar(); renderStatuses(); openChat('MayorChatZ Assistant'); });
-socket.on('onlineUsers', function(l){ document.getElementById('online').innerText='● '+l.length+' online'; users=l; renderSidebar(); updateChatSub(); });
-socket.on('userList', function(l){ users=l; renderSidebar(); updateChatSub(); });
-socket.on('allUsers', function(list){ allPeople=list||[]; renderSidebar(); updateChatSub(); });
-socket.on('typing', function(d){ if(d.from!==myName) document.getElementById('typing').innerText=d.from+' is typing...'; setTimeout(function(){ document.getElementById('typing').innerText=''; },2000); });
-socket.on('messageList', function(list){ if(!Array.isArray(list)) return; list.forEach(function(m){ storeMsg(m); }); if(currentChat) renderChatHistory(); renderSidebar(); });
-socket.on('chatCleared', function(d){ delete chatHistory[d.chat]; saveHistory(); if(currentChat===d.chat) renderChatHistory(); renderSidebar(); });
-socket.on('statusList', function(list){ if(!list || !list.length) return; let merged=list.concat(statuses); let seen=new Set(); let uniq=[]; merged.forEach(function(s){ let k=s.id || (s.time+'|'+s.name); if(!seen.has(k)){ seen.add(k); uniq.push(s); } }); statuses=uniq.slice(0,100); localStorage.setItem('mayor_status',JSON.stringify(statuses)); renderStatuses(); });
-socket.on('statusNew', function(s){ if(!s.id) s.id = Date.now()+'-'+Math.random().toString(36).slice(2,8); if(!statuses.find(function(x){ return x.id===s.id; })){ statuses.unshift(s); statuses=statuses.slice(0,100); localStorage.setItem('mayor_status',JSON.stringify(statuses)); renderStatuses(); } });
+async function poll(){
+  if(!myName) return;
+  try{
+    let [mRes, uRes, sRes] = await Promise.all([ fetch('/api/messages'), fetch('/api/users'), fetch('/api/status') ]);
+    let msgs = await mRes.json();
+    let newOne = false;
+    msgs.forEach(m=>{
+      let k = getChatKey(m);
+      let existed = (chatHistory[k]||[]).find(x=>x.id===m.id);
+      if(!existed){
+        let isNew = storeMsg(m);
+        if(isNew && m.from!==myName){
+          if(k===currentChat){ renderOneMsg(m); document.getElementById('messages').scrollTop=1000000; }
+          else { unread[k]=(unread[k]||0)+1; saveHistory(); playBeep(); showToast(m.from, m.text||''); }
+          newOne=true;
+        }
+      }
+    });
+    if(newOne || true){ if(currentChat) renderChatHistoryIfNeeded(); }
+    let ulist = await uRes.json();
+    allPeople = ulist; users = ulist.filter(u=>u.online).map(u=>u.name);
+    document.getElementById('online').innerText='● '+users.length+' online';
+    let sList = await sRes.json();
+    if(JSON.stringify(sList)!==JSON.stringify(statuses)){ statuses=sList; renderStatuses(); }
+    renderSidebar(); updateChatSub();
+  }catch(e){}
+}
+let lastRenderKey='';
+function renderChatHistoryIfNeeded(){
+  let list = chatHistory[currentChat]||[];
+  let key = list.map(m=>m.id).join(',');
+  if(key===lastRenderKey) return;
+  lastRenderKey=key; renderChatHistory();
+}
 function renderSidebar(){
   let html='<div class="chat-item" onclick="openChat(\'MayorChatZ Assistant\')"><div class="avatar">🤖<span class="dot on"></span></div><div style="flex:1"><b>MayorChatZ Assistant</b><br><small>Ask anything • Always online</small></div>'+(unread['MayorChatZ Assistant']?'<span class="badge">'+unread['MayorChatZ Assistant']+'</span>':'')+'</div>';
   html+='<div class="chat-item" onclick="openChat(\'General Group\')"><div class="avatar" style="background:#4b0f7a">👥</div><div style="flex:1"><b>General Group</b><br><small>Group Chat • Everyone • '+users.length+' online</small></div>'+(unread['General Group']?'<span class="badge">'+unread['General Group']+'</span>':'')+'</div>';
   let others=allPeople.filter(function(p){ return p.name!==myName && p.name!=='MayorChatZ Assistant'; });
-  if(!others.length && users.length) others=users.filter(function(u){ return u!==myName; }).map(function(u){ return {name:u,online:true,lastSeen:Date.now()}; });
   html+='<div class="section-title">👥 People ('+others.length+') — Tap anyone to drop message</div>';
   if(!others.length) html+='<p style="padding:0 13px 10px;font-size:13px;color:#888">No other person don sign in yet. Share your link, when dem join with their name, dem go show here.</p>';
   others.forEach(function(p){ let lastTxt=p.online?'● Online':'Last seen '+formatLastSeen(p.lastSeen); html+='<div class="chat-item" onclick="openChat(\''+p.name+'\')"><div class="avatar">'+p.name[0].toUpperCase()+'<span class="dot '+(p.online?'on':'off')+'"></span></div><div style="flex:1;min-width:0"><b>'+p.name+'</b><br><small style="color:'+(p.online?'#22c55e':'#888')+'">'+lastTxt+'</small></div>'+(unread[p.name]?'<span class="badge">'+unread[p.name]+'</span>':'')+'</div>'; });
   document.getElementById('sidebar').innerHTML=html;
 }
-function openChat(name){ currentChat=name; unread[name]=0; saveHistory(); document.getElementById('chatName').innerText=name; document.getElementById('chatAvatar').innerText=name[0]; document.body.classList.add('in-chat'); document.body.classList.remove('in-status'); document.getElementById('tabChats').classList.add('active'); document.getElementById('tabStatus').classList.remove('active'); document.getElementById('statusPanel').style.display='none'; renderChatHistory(); renderSidebar(); updateChatSub(); hideToast(); }
+function openChat(name){ currentChat=name; unread[name]=0; saveHistory(); document.getElementById('chatName').innerText=name; document.getElementById('chatAvatar').innerText=name[0]; document.body.classList.add('in-chat'); document.body.classList.remove('in-status'); document.getElementById('tabChats').classList.add('active'); document.getElementById('tabStatus').classList.remove('active'); document.getElementById('statusPanel').style.display='none'; lastRenderKey=''; renderChatHistory(); renderSidebar(); updateChatSub(); hideToast(); }
 function renderChatHistory(){ let box=document.getElementById('messages'); box.innerHTML=''; let list=chatHistory[currentChat]||[]; list.forEach(function(m){ renderOneMsg(m); }); if(currentChat==='General Group' && list.length===0) renderOneMsg({from:'MayorChatZ Assistant',text:'Welcome to General Group! 🎉 Everybody fit chat here.',type:'text'}); box.scrollTop=1000000; }
 function renderOneMsg(m){ let div=document.createElement('div'); let cls=m.from===myName?'me':(m.from==='MayorChatZ Assistant'?'assistant':'other'); let content=m.text||''; if(m.type==='image') content='<img src="'+m.url+'">'; if(m.type==='video') content='<video src="'+m.url+'" controls playsinline></video>'; if(m.type==='audio') content='<audio src="'+m.url+'" controls></audio>'; div.className='msg '+cls; div.innerHTML='<b>'+m.from+'</b>'+content; document.getElementById('messages').appendChild(div); }
 function backToList(){ document.body.classList.remove('in-chat'); }
-function addMsg(m){ let isNew=storeMsg(m); let k=getChatKey(m); if(m.from===myName){ if(k===currentChat){ renderOneMsg(m); document.getElementById('messages').scrollTop=1000000; } return; } if(k===currentChat){ renderOneMsg(m); document.getElementById('messages').scrollTop=1000000; } else if(isNew){ unread[k]=(unread[k]||0)+1; saveHistory(); renderSidebar(); playBeep(); showToast(m.from, m.text||''); if('Notification' in window && Notification.permission==='granted' && document.hidden){ new Notification('MayorChatZ - '+m.from, {body:(m.text||'Sent a photo / voice').slice(0,80)}); } } }
-socket.on('message', addMsg);
-function sendMsg(){ let inp=document.getElementById('msgInput'); let t=inp.value.trim(); if(!t) return; let m={id:Date.now()+'-'+Math.random().toString(36).slice(2,8),from:myName,to:currentChat,text:t,type:'text'}; socket.emit('message',m); inp.value=''; inp.focus(); }
-document.getElementById('msgInput').addEventListener('input', function(){ socket.emit('typing',
+async function sendMsg(){ let inp=document.getElementById('msgInput'); let t=inp.value.trim(); if(!t) return; let m={id:Date.now()+'-'+Math.random().toString(36).slice(2,8),from:myName,to:currentChat,text:t,type:'text'}; inp.value=''; try{ await fetch('/api/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m)}); storeMsg(m); lastRenderKey=''; renderChatHistory(); }catch(e){ alert('Send failed, check network'); } inp.focus(); }
+async function uploadFile(el){ let f=el.files[0]; if(!f) return; let fd=new FormData(); fd.append('file',f); let r=await fetch('/upload',{method:'POST',body:fd}); let d=await r.json(); let m={id:Date.now()+'-'+Math.random().toString(36).slice(2,8),from:myName,to:currentChat,url:d.url,type:d.type,text:''}; await fetch('/api/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m)}); storeMsg(m); lastRenderKey=''; renderChatHistory(); }
+let mediaRecorder=null,audioChunks=[];
+async function startVoice(){ try{ if(mediaRecorder && mediaRecorder.state==='recording'){ mediaRecorder.stop(); return; } let s=await navigator.mediaDevices.getUserMedia({audio:true}); mediaRecorder=new MediaRecorder(s); audioChunks=[]; mediaRecorder.ondataavailable=function(e){ audioChunks.push(e.data); }; mediaRecorder.onstop=async function(){ let b=new Blob(audioChunks,{type:'audio/webm'}); let fd=new FormData(); fd.append('file',new File([b],'voice.webm',{type:'audio/webm'})); let r=await fetch('/upload',{method:'POST',body:fd}); let d=await r.json(); let m={id:Date.now()+'-'+Math.random().toString(36).slice(2,8),from:myName,to:currentChat,url:d.url,type:'audio',text:''}; await fetch('/api/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m)}); storeMsg(m); lastRenderKey=''; renderChatHistory(); }; mediaRecorder.start(); alert('Recording... Tap 🎤 again to send'); }catch(e){ alert('Mic no work for this browser'); } }
+async function clearCurrentChat(){ if(!confirm('Clear all messages for "'+currentChat+'"? E go clear for everybody for this chat.')) return; delete chatHistory[currentChat]; unread[currentChat]=0; saveHistory(); await fetch('/api/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat:currentChat,user:myName})}); lastRenderKey=''; renderChatHistory(); renderSidebar(); }
+function showTab(t){ document.getElementById('tabChats').classList.toggle('active',t==='chats'); document.getElementById('tabStatus').classList.toggle('active',t==='status'); if(t==='status'){ document.body.classList.add('in-status'); document.body.classList.remove('in-chat'); document.getElementById('statusPanel').style.display='block'; renderStat
