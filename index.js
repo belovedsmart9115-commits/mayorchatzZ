@@ -1,21 +1,21 @@
 const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const multer = require('multer');
 const app = express();
-const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: "*", methods: ["GET","POST"] } });
 const PORT = process.env.PORT || 3000;
+
+app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 if (!fs.existsSync('uploads')) fs.mkdirSync('uploads');
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, 'uploads/'),
   filename: (req, file, cb) => cb(null, Date.now() + '-' + file.originalname.replace(/\s/g,'_'))
 });
 const upload = multer({ storage, limits: { fileSize: 100 * 1024 * 1024 } });
+
 app.post('/upload', upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file' });
   let type = 'image';
@@ -23,87 +23,87 @@ app.post('/upload', upload.single('file'), (req, res) => {
   if (req.file.mimetype.startsWith('audio')) type = 'audio';
   res.json({ url: '/uploads/' + req.file.filename, type });
 });
-let serverStatuses = [];
-try { if (fs.existsSync('statuses.json')) serverStatuses = JSON.parse(fs.readFileSync('statuses.json','utf8')||'[]'); } catch(e){ serverStatuses=[]; }
-function saveStatuses(){ try{ fs.writeFileSync('statuses.json', JSON.stringify(serverStatuses)); }catch(e){} }
-let serverMessages = [];
-try { if (fs.existsSync('messages.json')) serverMessages = JSON.parse(fs.readFileSync('messages.json','utf8')||'[]'); } catch(e){ serverMessages=[]; }
-function saveMessages(){ try{ fs.writeFileSync('messages.json', JSON.stringify(serverMessages.slice(-1000))); }catch(e){} }
-let allUsers = [];
-try { if (fs.existsSync('allUsers.json')) allUsers = JSON.parse(fs.readFileSync('allUsers.json','utf8')||'[]'); } catch(e){ allUsers=[]; }
-function saveAllUsers(){ try{ fs.writeFileSync('allUsers.json', JSON.stringify(allUsers)); }catch(e){} }
-let users = {};
-let lastSeen = {};
-function presenceList(){ return allUsers.map(n => ({ name:n, online: Object.values(users).includes(n), lastSeen: lastSeen[n] || null })); }
-io.on('connection', (socket) => {
-  socket.on('join', (name) => {
-    if (!name || !name.trim()) return;
-    if (Object.values(users).includes(name)) { socket.emit('joinError', 'That name don dey use, try another name'); return; }
-    socket.username = name; users[socket.id] = name;
-    if (!allUsers.includes(name)) { allUsers.push(name); saveAllUsers(); }
-    lastSeen[name] = Date.now();
-    socket.emit('joinSuccess');
-    socket.emit('statusList', serverStatuses);
-    socket.emit('messageList', serverMessages);
-    socket.emit('allUsers', presenceList());
-    io.emit('onlineUsers', Object.values(users));
-    io.emit('userList', Object.values(users));
-    io.emit('allUsers', presenceList());
-  });
-  socket.on('typing', (d) => socket.broadcast.emit('typing', d));
-  socket.on('newStatus', (s) => {
-    if (!s.id) s.id = Date.now() + '-' + Math.random().toString(36).slice(2,8);
-    if (serverStatuses.find(x => x.id===s.id)) return;
-    serverStatuses.unshift(s); serverStatuses = serverStatuses.slice(0, 100); saveStatuses();
-    io.emit('statusNew', s);
-  });
-  socket.on('deleteStatus', (id) => {
-    serverStatuses = serverStatuses.filter(s => s.id!== id && s.time!== id); saveStatuses();
-    io.emit('statusList', serverStatuses);
-  });
-  socket.on('clearChat', (data) => {
-    let chat = data.chat, me = data.user;
-    if (chat === 'General Group') serverMessages = serverMessages.filter(m => m.to !== 'General Group');
-    else serverMessages = serverMessages.filter(m => !((m.from===me && m.to===chat) || (m.from===chat && m.to===me)));
-    saveMessages();
-    io.emit('chatCleared', { chat, user: me });
-  });
-  socket.on('message', async (msg) => {
-    if (!msg.id) msg.id = Date.now() + '-' + Math.random().toString(36).slice(2,8);
-    if (msg.to === 'MayorChatZ Assistant') {
-      let q = (msg.text || '').trim(); let lower = q.toLowerCase(); let replyText = '';
-      if (lower.includes('hello') || lower === 'hi' || lower === 'hey') { replyText = 'Hello 💖! Ask me anything, e.g. Who is Wizkid? What is Nigeria?'; }
-      else if (lower.includes('who are you')) { replyText = 'I be MayorChatZ Assistant 🤖💖 — I fit answer questions using Wikipedia.'; }
-      else {
-        let searchTerm = q.replace(/^(who is|what is|tell me about|what's|who's|explain)\s+/i, '').replace(/\?/g, '').trim() || q;
-        try {
-          let searchRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&format=json&origin=*`);
-          let searchData = await searchRes.json();
-          if (!searchData.query || !searchData.query.search.length) { replyText = `I no find "${q}" for Wikipedia. Try another word.`; }
-          else {
-            let bestTitle = searchData.query.search[0].title;
-            let sumRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(bestTitle)}`);
-            let sumData = await sumRes.json();
-            let answer = sumData.extract || searchData.query.search[0].snippet.replace(/<[^>]*>/g, '');
-            if (answer.length > 800) answer = answer.slice(0, 800) + '...';
-            replyText = `📚 ${bestTitle}\n\n${answer}\n\nSource: Wikipedia`;
-          }
-        } catch (e) { replyText = 'Network wahala, try again.'; }
-      }
-      serverMessages.push(msg); serverMessages = serverMessages.slice(-1000); saveMessages();
-      let reply = { id: Date.now()+'-a-'+Math.random().toString(36).slice(2,8), from: 'MayorChatZ Assistant', to: msg.from, text: replyText, type: 'text' };
-      serverMessages.push(reply); serverMessages = serverMessages.slice(-1000); saveMessages();
-      io.emit('message', msg); io.emit('message', reply); return;
-    }
-    if (!serverMessages.find(x => x.id===msg.id)) { serverMessages.push(msg); serverMessages = serverMessages.slice(-1000); saveMessages(); }
-    io.emit('message', msg);
-  });
-  socket.on('disconnect', () => {
-    if (socket.username) lastSeen[socket.username] = Date.now();
-    delete users[socket.id];
-    io.emit('onlineUsers', Object.values(users));
-    io.emit('userList', Object.values(users));
-    io.emit('allUsers', presenceList());
-  });
+
+// --- Storage ---
+function load(name, def){ try{ if(fs.existsSync(name)) return JSON.parse(fs.readFileSync(name,'utf8')||''); }catch(e){} return def; }
+function save(name, data){ try{ fs.writeFileSync(name, JSON.stringify(data)); }catch(e){} }
+let serverMessages = load('messages.json', []);
+let serverStatuses = load('statuses.json', []);
+let allUsers = load('allUsers.json', []);
+let lastSeen = load('lastSeen.json', {});
+
+app.get('/api/health', (req,res)=> res.json({ ok:true, time: Date.now() }));
+
+// Join / heartbeat - call every 10s to stay online
+app.post('/api/join', (req,res)=>{
+  const name = (req.body.name||'').trim();
+  if(!name) return res.status(400).json({error:'No name'});
+  if(!allUsers.includes(name)){ allUsers.push(name); save('allUsers.json', allUsers); }
+  lastSeen[name] = Date.now(); save('lastSeen.json', lastSeen);
+  res.json({ ok:true });
 });
-server.listen(PORT, () => console.log('MayorChatZ running on ' + PORT));
+
+app.get('/api/users', (req,res)=>{
+  const now = Date.now();
+  const list = allUsers.map(n=>({ name:n, online: (now - (lastSeen[n]||0)) < 20000, lastSeen: lastSeen[n]||null }));
+  res.json(list);
+});
+
+app.get('/api/messages', (req,res)=> res.json(serverMessages.slice(-1000)));
+app.get('/api/status', (req,res)=> res.json(serverStatuses));
+
+app.post('/api/message', async (req,res)=>{
+  const msg = req.body;
+  if(!msg || !msg.from || !msg.to) return res.status(400).json({error:'Bad message'});
+  if(!msg.id) msg.id = Date.now()+'-'+Math.random().toString(36).slice(2,8);
+  if(serverMessages.find(x=>x.id===msg.id)) return res.json({ok:true, dup:true});
+  serverMessages.push(msg); serverMessages = serverMessages.slice(-1000); save('messages.json', serverMessages);
+
+  // Assistant reply
+  if(msg.to === 'MayorChatZ Assistant'){
+    let q = (msg.text||'').trim(); let lower = q.toLowerCase(); let replyText='';
+    if(lower.includes('hello')||lower==='hi'||lower==='hey') replyText='Hello 💖! Ask me anything, e.g. Who is Wizkid? What is Nigeria?';
+    else if(lower.includes('who are you')) replyText='I be MayorChatZ Assistant 🤖💖 — I fit answer questions using Wikipedia.';
+    else {
+      let searchTerm = q.replace(/^(who is|what is|tell me about|what\'s|who\'s|explain)\s+/i,'').replace(/\?/g,'').trim() || q;
+      try{
+        let sr = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&format=json&origin=*`);
+        let sd = await sr.json();
+        if(!sd.query || !sd.query.search.length) replyText=`I no find "${q}" for Wikipedia. Try another word.`;
+        else {
+          let title = sd.query.search[0].title;
+          let sumR = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
+          let sumD = await sumR.json();
+          let ans = sumD.extract || sd.query.search[0].snippet.replace(/<[^>]*>/g,'');
+          if(ans.length>800) ans = ans.slice(0,800)+'...';
+          replyText = `📚 ${title}\n\n${ans}\n\nSource: Wikipedia`;
+        }
+      }catch(e){ replyText='Network wahala, try again.'; }
+    }
+    let reply = { id: Date.now()+'-a-'+Math.random().toString(36).slice(2,8), from:'MayorChatZ Assistant', to: msg.from, text: replyText, type:'text' };
+    serverMessages.push(reply); serverMessages = serverMessages.slice(-1000); save('messages.json', serverMessages);
+  }
+  res.json({ok:true});
+});
+
+app.post('/api/status', (req,res)=>{
+  const s = req.body;
+  if(!s.id) s.id = Date.now()+'-'+Math.random().toString(36).slice(2,8);
+  if(serverStatuses.find(x=>x.id===s.id)) return res.json({ok:true});
+  serverStatuses.unshift(s); serverStatuses = serverStatuses.slice(0,100); save('statuses.json', serverStatuses);
+  res.json({ok:true});
+});
+
+app.delete('/api/status/:id', (req,res)=>{
+  serverStatuses = serverStatuses.filter(s=> s.id!==req.params.id && s.time!==req.params.id);
+  save('statuses.json', serverStatuses); res.json({ok:true});
+});
+
+app.post('/api/clear', (req,res)=>{
+  const { chat, user } = req.body;
+  if(chat==='General Group') serverMessages = serverMessages.filter(m=> m.to!=='General Group');
+  else serverMessages = serverMessages.filter(m=> !((m.from===user && m.to===chat)||(m.from===chat && m.to===user)));
+  save('messages.json', serverMessages); res.json({ok:true});
+});
+
+app.listen(PORT, ()=> console.log('MayorChatZ running on '+PORT));
