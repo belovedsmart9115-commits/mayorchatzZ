@@ -24,7 +24,6 @@ app.post('/upload', upload.single('file'), (req, res) => {
   res.json({ url: '/uploads/' + req.file.filename, type });
 });
 
-// --- Storage ---
 function load(name, def){ try{ if(fs.existsSync(name)) return JSON.parse(fs.readFileSync(name,'utf8')||''); }catch(e){} return def; }
 function save(name, data){ try{ fs.writeFileSync(name, JSON.stringify(data)); }catch(e){} }
 let serverMessages = load('messages.json', []);
@@ -34,7 +33,6 @@ let lastSeen = load('lastSeen.json', {});
 
 app.get('/api/health', (req,res)=> res.json({ ok:true, time: Date.now() }));
 
-// Join / heartbeat - call every 10s to stay online
 app.post('/api/join', (req,res)=>{
   const name = (req.body.name||'').trim();
   if(!name) return res.status(400).json({error:'No name'});
@@ -59,7 +57,6 @@ app.post('/api/message', async (req,res)=>{
   if(serverMessages.find(x=>x.id===msg.id)) return res.json({ok:true, dup:true});
   serverMessages.push(msg); serverMessages = serverMessages.slice(-1000); save('messages.json', serverMessages);
 
-  // Assistant reply
   if(msg.to === 'MayorChatZ Assistant'){
     let q = (msg.text||'').trim(); let lower = q.toLowerCase(); let replyText='';
     if(lower.includes('hello')||lower==='hi'||lower==='hey') replyText='Hello 💖! Ask me anything, e.g. Who is Wizkid? What is Nigeria?';
